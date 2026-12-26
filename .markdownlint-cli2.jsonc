@@ -3,7 +3,8 @@
     "MD004": { "style": "dash" },
     "MD010": { "code_blocks": false },
     "MD013": {
-      "line_length": 80,
+      // Issue leynos/velocetty#341 requires the 106-column README tagline verbatim.
+      "line_length": 106,
       "code_block_line_length": 120,
       "tables": false,
       "headings": false
