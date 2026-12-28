@@ -25,7 +25,7 @@ export interface FixtureManifest {
 export interface CaseObservation {
   id: string;
   actualSha256?: string;
-  outcome?: Exclude<Outcome, "pass" | "regression">;
+  outcome?: Outcome;
   reason?: string;
 }
 
@@ -37,18 +37,40 @@ export interface CaseResult {
   reason?: string;
 }
 
-const explicitOutcomes = new Set(["known_gap", "unsupported", "skipped", "infrastructure_failure"]);
+const explicitOutcomes = new Set([
+  "pass",
+  "regression",
+  "known_gap",
+  "unsupported",
+  "skipped",
+  "infrastructure_failure",
+]);
 
-function validateObservation(observation: CaseObservation): void {
-  if (observation.outcome) {
-    if (!explicitOutcomes.has(observation.outcome) || !observation.reason) {
-      throw new Error(`Invalid explicit outcome for ${observation.id}`);
-    }
-    return;
+/** Every required case needs its own observation, even at a shared byte offset. */
+export function validateCheckpointIds(checkpoints: FixtureManifest["expectedCheckpoints"]): void {
+  if (checkpoints.length === 0) throw new Error("Missing required checkpoints");
+  const ids = new Set<string>();
+  for (const checkpoint of checkpoints) {
+    const id = checkpoint?.id;
+    const valid = typeof id === "string" && id.trim().length > 0;
+    if (!valid || ids.has(id)) throw new Error("Invalid or duplicate checkpoint ID");
+    ids.add(id);
   }
-  const digest = observation.actualSha256;
+}
+
+function validateObservation({ id, outcome, reason, actualSha256 }: CaseObservation): void {
+  if (outcome !== undefined) {
+    const explained = typeof reason === "string" && reason.trim().length > 0;
+    if (!explicitOutcomes.has(outcome) || !explained)
+      throw new Error(`Invalid explicit outcome for ${id}`);
+    if (outcome !== "pass" && actualSha256 === undefined) return;
+  }
+  validateDigest(id, actualSha256);
+}
+
+function validateDigest(id: string, digest: unknown): void {
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
-    throw new Error(`Invalid digest for ${observation.id}`);
+    throw new Error(`Invalid digest for ${id}`);
   }
 }
 
@@ -77,6 +99,25 @@ export function parseObservations(value: unknown): CaseObservation[] {
   return value.map((entry: unknown) => parseObservation(entry, ids));
 }
 
+function classifyCheckpoint(
+  checkpoint: FixtureManifest["expectedCheckpoints"][number],
+  observation: CaseObservation | undefined,
+): CaseResult {
+  const expected = { id: checkpoint.id, expectedSha256: checkpoint.prefixSha256 };
+  if (!observation) {
+    return { ...expected, outcome: "infrastructure_failure", reason: "Required case is missing" };
+  }
+  validateObservation(observation);
+  const result = { ...observation, ...expected };
+  if (observation.actualSha256 && observation.actualSha256 !== checkpoint.prefixSha256) {
+    return { ...result, outcome: "regression", reason: "Delivered prefix digest mismatch" };
+  }
+  if (!observation.outcome) {
+    return { ...result, outcome: "infrastructure_failure", reason: "Missing terminal observation" };
+  }
+  return { ...result, outcome: observation.outcome };
+}
+
 /**
  * Classify every required checkpoint, including those omitted by a driver.
  *
@@ -87,30 +128,9 @@ export function assessCases(
   manifest: FixtureManifest,
   observations: CaseObservation[],
 ): CaseResult[] {
+  validateCheckpointIds(manifest.expectedCheckpoints);
   const observedById = new Map(observations.map((observation) => [observation.id, observation]));
-  return manifest.expectedCheckpoints.map((checkpoint) => {
-    const observation = observedById.get(checkpoint.id);
-    if (!observation) {
-      return {
-        id: checkpoint.id,
-        outcome: "infrastructure_failure",
-        expectedSha256: checkpoint.prefixSha256,
-        reason: "Required case is missing",
-      };
-    }
-    if (observation.outcome) {
-      return {
-        id: checkpoint.id,
-        outcome: observation.outcome,
-        expectedSha256: checkpoint.prefixSha256,
-        ...(observation.reason ? { reason: observation.reason } : {}),
-      };
-    }
-    return {
-      id: checkpoint.id,
-      outcome: observation.actualSha256 === checkpoint.prefixSha256 ? "pass" : "regression",
-      expectedSha256: checkpoint.prefixSha256,
-      ...(observation.actualSha256 ? { actualSha256: observation.actualSha256 } : {}),
-    };
-  });
+  return manifest.expectedCheckpoints.map((checkpoint) =>
+    classifyCheckpoint(checkpoint, observedById.get(checkpoint.id)),
+  );
 }

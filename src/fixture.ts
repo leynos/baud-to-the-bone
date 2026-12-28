@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { FixtureManifest } from "./index";
+import { type FixtureManifest, validateCheckpointIds } from "./index";
 
 const sentinel = "BAUD-FINAL-6D2F84A1";
 const segments = [
@@ -156,6 +156,10 @@ export async function readFixture(
 ): Promise<{ manifest: FixtureManifest; bytes: Buffer }> {
   const manifest: unknown = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
   assertManifest(manifest);
+  if (manifest.kind === "one_way" && manifest.inputEvents.length > 0) {
+    throw new Error("One-way fixtures cannot contain input events");
+  }
+  validateCheckpointIds(manifest.expectedCheckpoints);
   const bytes = await readFile(join(directory, manifest.rawBytes.path));
   if (bytes.length !== manifest.rawBytes.length || sha256(bytes) !== manifest.rawBytes.sha256) {
     throw new Error("Fixture digest mismatch");

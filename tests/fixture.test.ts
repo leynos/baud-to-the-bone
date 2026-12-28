@@ -114,7 +114,9 @@ describe("synthetic fixture", () => {
     expect([csi + 1, csi + 2, csi + 3].some((boundary) => boundaries.has(boundary))).toBe(true);
     for (const schedule of ["original", "fixed", "maximum"] as const) {
       const written: Buffer[] = [];
+      const delivered = new Set<number>();
       const sleeps: number[] = [];
+      let clock = 0;
       await replay(
         bytes,
         manifest,
@@ -122,18 +124,98 @@ describe("synthetic fixture", () => {
           schedule,
           tickMs: 1,
           maxBytesPerSecond: 100_000,
+          now: () => clock,
           sleep: async (milliseconds) => {
+            clock += milliseconds;
             sleeps.push(milliseconds);
           },
         },
-        async (chunk) => {
+        async (chunk, end) => {
           written.push(Buffer.from(chunk));
+          delivered.add(end);
+          expect(Buffer.concat(written).length).toBe(end);
         },
       );
       expect(Buffer.concat(written).equals(bytes)).toBe(true);
-      expect(written).toHaveLength(manifest.chunks.length);
+      const expected = new Set([
+        ...boundaries,
+        ...manifest.expectedCheckpoints.map((point) => point.byteOffset),
+      ]);
+      expect(delivered).toEqual(expected);
+      expect(written).toHaveLength(expected.size);
       expect(sleeps.every((duration) => duration >= 0)).toBe(true);
     }
+  });
+
+  it("rejects input events on a one-way fixture and requires a reply-aware interactive driver", async () => {
+    const directory = await temporaryFixture();
+    const path = join(directory, "manifest.json");
+    const { manifest } = createSyntheticFixture();
+    manifest.inputEvents.push({ atMs: 12, bytesHex: "61" });
+    await writeFile(path, JSON.stringify(manifest));
+    await expect(readFixture(directory)).rejects.toThrow("One-way fixtures");
+    manifest.kind = "interactive";
+    await writeFile(path, JSON.stringify(manifest));
+    const { bytes } = await readFixture(directory);
+    await expect(replay(bytes, manifest, { schedule: "original" }, async () => {})).rejects.toThrow(
+      "reply-aware",
+    );
+  });
+
+  it("requires a nonempty set of unique checkpoint IDs", async () => {
+    const directory = await temporaryFixture();
+    const path = join(directory, "manifest.json");
+    const { manifest } = createSyntheticFixture();
+    const first = manifest.expectedCheckpoints[0];
+    if (!first) throw new Error("No checkpoints");
+    for (const expectedCheckpoints of [[], [first, first], [{ ...first, id: " " }]]) {
+      const invalid = { ...manifest, expectedCheckpoints };
+      await writeFile(path, JSON.stringify(invalid));
+      await expect(readFixture(directory)).rejects.toThrow("checkpoint");
+      expect(() => assessCases(invalid, [])).toThrow("checkpoint");
+    }
+  });
+
+  for (const schedule of ["original", "fixed"] as const) {
+    it(`accounts for late timers and slow writes on the ${schedule} schedule`, async () => {
+      const { bytes, manifest } = createSyntheticFixture();
+      const writes: number[] = [];
+      let clock = 100;
+      const period = schedule === "original" ? 4 : 6;
+      await replay(
+        bytes,
+        manifest,
+        {
+          schedule,
+          tickMs: 6,
+          now: () => clock,
+          sleep: async (ms) => {
+            clock += ms + 1;
+          },
+        },
+        async () => {
+          writes.push(clock - 100);
+          clock += writes.length === 3 ? 10 : 1;
+        },
+      );
+      expect(writes.slice(0, 4)).toEqual([0, period + 1, 2 * period + 1, 2 * period + 11]);
+    });
+  }
+
+  it("requires both matching input and an explicit terminal pass", () => {
+    const { manifest } = createSyntheticFixture();
+    const [point] = manifest.expectedCheckpoints;
+    if (!point) throw new Error("No checkpoints");
+    const delivered = { id: point.id, actualSha256: point.prefixSha256 };
+    const pass = { ...delivered, outcome: "pass", reason: "Alternate screen active" };
+    const result = (entry: unknown) =>
+      assessCases(manifest, parseObservations([entry]))[0]?.outcome;
+    expect(result(delivered)).toBe("infrastructure_failure");
+    expect(result(pass)).toBe("pass");
+    expect(result({ ...pass, actualSha256: "0".repeat(64) })).toBe("regression");
+    expect(result({ ...delivered, outcome: "regression", reason: "Blank screen" })).toBe(
+      "regression",
+    );
   });
 
   it("reports missing required cases and a deliberately wrong expectation", () => {
@@ -167,9 +249,7 @@ describe("synthetic fixture", () => {
     expect(() => parseObservations([{ ...skipped, reason: "" }])).toThrow(
       "Invalid explicit outcome",
     );
-    expect(() => parseObservations([{ ...skipped, outcome: "pass" }])).toThrow(
-      "Invalid explicit outcome",
-    );
+    expect(() => parseObservations([{ ...skipped, outcome: "pass" }])).toThrow("Invalid digest");
   });
 
   it("rejects duplicate and malformed driver observations", () => {

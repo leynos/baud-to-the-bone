@@ -26,6 +26,18 @@ output to the supplied positive byte rate per second. The output is raw bytes.
 Redirect it to a file or a terminal test driver, since it contains control
 sequences. A fixture is verified before any bytes are written.
 
+The scheduler measures elapsed time with a monotonic clock. Late timers and
+slow writes reduce the time left before the next deadline. Overdue chunks run
+immediately. The replay library awaits each call to `sink(bytes, endOffset)`,
+where `endOffset` counts all bytes delivered so far. It preserves the original
+chunk boundaries and splits a chunk at any interior checkpoint, including
+byte 100 of the synthetic trace. Both parts share the original deadline.
+
+Use the library sink for exact observations. Write the bytes, wait for the
+terminal to consume them and inspect each checkpoint whose `byteOffset`
+matches `endOffset` before resolving the sink promise. CLI stdout carries raw
+bytes only. A pipe reader must count bytes and split reads itself.
+
 Regenerate the synthetic fixture with the checked-in recipe and compare it.
 
 ```sh
@@ -42,7 +54,8 @@ git diff --exit-code -- fixtures/synthetic-v1
 generation and timing reproducible. `inputEvents` records terminal input for an
 interactive case and is empty for a one-way trace. `chunks` cover the raw bytes
 contiguously with offsets, lengths and original times. Checkpoints name byte
-offsets and SHA-256 digests of prefixes. The final sentinel is unique.
+offsets and SHA-256 digests of prefixes. At least one checkpoint is required.
+Each must have a distinct, non-blank ID. The final sentinel is unique.
 
 The synthetic trace enters the alternate screen, wraps output at 12 columns,
 prints UTF-8, performs a synchronized redraw, restores the screen and cursor,
@@ -56,17 +69,30 @@ fixtures can use the same contract without being committed.
 
 ## Results and interactive cases
 
-One-way traces have `kind: "one_way"` and require no terminal replies. A case
+One-way traces require `kind: "one_way"` and an empty `inputEvents`. A case
 that sends queries and waits for replies has `kind: "interactive"`. Such a case
 needs a reply-aware driver. The replay command rejects it.
 
-A driver can write an observations JSON array. Each entry has a checkpoint `id`
-and an `actualSha256` digest, or an explicit `outcome` and `reason`. Assessment
-reports every required checkpoint, including missing observations.
+Velocetty checks the actual terminal state at each checkpoint and writes a
+JSON array of observations. Give each entry a checkpoint `id`, an explicit
+`outcome` and a non-blank `reason` describing the observation. A `pass` also
+requires `actualSha256`, the SHA-256 digest of the delivered byte prefix.
+Compute it from the writes received by the driver. A differing digest is a
+regression. A matching digest alone leaves the terminal observation missing
+and produces an infrastructure failure. A driver can report `regression`
+even with perfect delivery, for example when the screen is blank.
+
+Here is an illustrative partial report. Omitted checkpoints fail assessment.
 
 ```json
 [
-  { "id": "alternate-screen", "actualSha256": "64 lowercase hex digits" },
+  {
+    "id": "alternate-screen",
+    "actualSha256": "05655ff5160bca5d297b817cd3f100dd4dff25ececb1d216076e4c26f0d794c9",
+    "outcome": "pass",
+    "reason": "Alternate buffer active and cursor hidden"
+  },
+  { "id": "synchronized-redraw", "outcome": "regression", "reason": "READY missing after redraw" },
   { "id": "wrapped-output", "outcome": "unsupported", "reason": "No terminal buffer API" }
 ]
 ```
