@@ -143,7 +143,13 @@ describe("synthetic fixture", () => {
       ]);
       expect(delivered).toEqual(expected);
       expect(written).toHaveLength(expected.size);
-      expect(sleeps.every((duration) => duration >= 0)).toBe(true);
+      const intervals = manifest.chunks.length - 1;
+      const expectedSleeps = {
+        original: Array(intervals).fill(4),
+        fixed: Array(intervals).fill(1),
+        maximum: [1, 1],
+      };
+      expect(sleeps).toEqual(expectedSleeps[schedule]);
     }
   });
 
@@ -216,6 +222,59 @@ describe("synthetic fixture", () => {
     expect(result({ ...delivered, outcome: "regression", reason: "Blank screen" })).toBe(
       "regression",
     );
+  });
+
+  for (const rate of [1000, 600]) {
+    it(`delivers checkpoint fragments at the parent deadline at ${rate} bytes per second`, async () => {
+      const { bytes, manifest } = createSyntheticFixture();
+      const writes = new Map<number, number>();
+      let clock = 50;
+      await replay(
+        bytes,
+        manifest,
+        {
+          schedule: "maximum",
+          maxBytesPerSecond: rate,
+          now: () => clock,
+          sleep: async (ms) => {
+            clock += ms;
+          },
+        },
+        async (_, end) => {
+          writes.set(end, clock - 50);
+        },
+      );
+      expect([...writes.values()].slice(0, 3)).toEqual(rate === 1000 ? [1, 3, 6] : [2, 5, 10]);
+      for (const chunk of manifest.chunks) {
+        const end = chunk.offset + chunk.length;
+        expect(writes.get(end)).toBe(Math.ceil((end * 1000) / rate));
+      }
+      expect(writes.get(100)).toBe(Math.ceil((102 * 1000) / rate));
+      expect(writes.get(100)).toBe(writes.get(102));
+    });
+  }
+
+  it("routes assessment counts and failure status through injected CLI output", async () => {
+    const { runCli } = await import("../src/cli");
+    const directory = await temporaryFixture();
+    const path = join(directory, "observations.json");
+    await writeFile(path, "[]");
+    const statuses: number[] = [];
+    const messages: string[] = [];
+    const chunks: Buffer[] = [];
+    const output = {
+      stdout: async (chunk: Uint8Array) => {
+        chunks.push(Buffer.from(chunk));
+      },
+      stderr: (message: string) => messages.push(message),
+      exit: (code: number) => statuses.push(code),
+    };
+    await runCli(["assess", directory, path], output);
+    expect(JSON.parse(Buffer.concat(chunks).toString()).counts.infrastructure_failure).toBe(4);
+    await runCli(["replay", directory, "maximum", "0"], output);
+    expect(messages).toEqual(["maxBytesPerSecond requires a positive integer"]);
+    expect(statuses).toEqual([1, 1]);
+    expect(chunks).toHaveLength(1);
   });
 
   it("reports missing required cases and a deliberately wrong expectation", () => {

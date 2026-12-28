@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readFixture, writeSyntheticFixture } from "./fixture";
-import { assessCases, type Outcome, parseObservations } from "./index";
+import { assessCases, type FixtureData, parseObservations, summarizeOutcomes } from "./index";
 import { type ReplayOptions, replay } from "./replay";
 
 const defaultFixture = join(import.meta.dir, "..", "fixtures", "synthetic-v1");
@@ -15,7 +15,8 @@ function requirePositiveInteger(value: string | undefined, flag: string): number
   return parsed;
 }
 
-function parseReplayOptions([schedule, rate]: string[]): ReplayOptions {
+/** Parse a replay schedule and its optional rate before emitting any bytes. */
+export function parseReplayOptions([schedule, rate]: string[]): ReplayOptions {
   switch (schedule) {
     case "original":
       return { schedule };
@@ -34,53 +35,74 @@ function writeChunk(chunk: Uint8Array): Promise<void> {
   });
 }
 
-async function replayFixture(directory: string, args: string[]): Promise<void> {
-  const { manifest, bytes } = await readFixture(directory);
-  if (manifest.kind !== "one_way")
-    throw new Error("Interactive fixtures need a reply-aware driver");
-  await replay(bytes, manifest, parseReplayOptions(args), writeChunk);
+export interface CliOutput {
+  stdout(chunk: Uint8Array): Promise<void>;
+  stderr(message: string): void;
+  exit(code: number): void;
 }
 
-async function main(args: string[]): Promise<void> {
+/** Build the structured assessment report without reading driver files. */
+export function assessFixture(manifest: FixtureData, observations: unknown) {
+  const cases = assessCases(manifest, parseObservations(observations));
+  return { fixture: manifest.id, counts: summarizeOutcomes(cases), cases };
+}
+
+function verification(manifest: FixtureData) {
+  return { id: manifest.id, outcome: "pass", sha256: manifest.rawBytes.sha256 };
+}
+
+function jsonLine(value: unknown, indent?: number): Buffer {
+  return Buffer.from(`${JSON.stringify(value, null, indent)}\n`);
+}
+
+async function execute(args: string[], io: CliOutput): Promise<number> {
   const [command, directory = defaultFixture, ...rest] = args;
-  if (command === "generate") {
-    await writeSyntheticFixture(directory);
-    return;
+  switch (command) {
+    case "generate":
+      await writeSyntheticFixture(directory);
+      return 0;
+    case "verify": {
+      const { manifest } = await readFixture(directory);
+      await io.stdout(jsonLine(verification(manifest)));
+      return 0;
+    }
+    case "replay": {
+      const { manifest, bytes } = await readFixture(directory);
+      await replay(bytes, manifest, parseReplayOptions(rest), (chunk) => io.stdout(chunk));
+      return 0;
+    }
+    case "assess": {
+      const { manifest } = await readFixture(directory);
+      const observations: unknown = JSON.parse(await readFile(rest[0] ?? "", "utf8"));
+      const report = assessFixture(manifest, observations);
+      await io.stdout(jsonLine(report, 2));
+      return report.counts.pass === report.cases.length ? 0 : 1;
+    }
+    default:
+      throw new Error(
+        "Usage: bun src/cli.ts generate|verify|replay|assess [fixture-dir] [schedule|observations-file] [rate]",
+      );
   }
-  if (command === "verify") {
-    const { manifest } = await readFixture(directory);
-    console.log(
-      JSON.stringify({ id: manifest.id, outcome: "pass", sha256: manifest.rawBytes.sha256 }),
-    );
-    return;
-  }
-  if (command === "replay") return replayFixture(directory, rest);
-  if (command === "assess") {
-    const { manifest } = await readFixture(directory);
-    const observations: unknown = JSON.parse(await readFile(rest[0] ?? "", "utf8"));
-    const results = assessCases(manifest, parseObservations(observations));
-    const counts = Object.fromEntries(
-      (
-        [
-          "pass",
-          "regression",
-          "known_gap",
-          "unsupported",
-          "skipped",
-          "infrastructure_failure",
-        ] as Outcome[]
-      ).map((outcome) => [outcome, results.filter((result) => result.outcome === outcome).length]),
-    );
-    console.log(JSON.stringify({ fixture: manifest.id, counts, cases: results }, null, 2));
-    if (results.some((result) => result.outcome !== "pass")) process.exitCode = 1;
-    return;
-  }
-  throw new Error(
-    "Usage: bun src/cli.ts generate|verify|replay|assess [fixture-dir] [schedule|observations-file] [rate]",
-  );
 }
 
-main(process.argv.slice(2)).catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+/** Run one CLI command, forwarding bytes and the resulting status to the caller. */
+export async function runCli(args: string[], io: CliOutput): Promise<void> {
+  let code: number;
+  try {
+    code = await execute(args, io);
+  } catch (error) {
+    io.stderr(error instanceof Error ? error.message : String(error));
+    code = 1;
+  }
+  io.exit(code);
+}
+
+if (import.meta.main) {
+  await runCli(process.argv.slice(2), {
+    stdout: writeChunk,
+    stderr: (message) => console.error(message),
+    exit: (code) => {
+      process.exitCode = code;
+    },
+  });
+}

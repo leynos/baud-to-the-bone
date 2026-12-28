@@ -1,9 +1,25 @@
 /** @file Generate and validate deterministic one-way terminal trace fixtures. */
 
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FixtureManifest, validateCheckpointIds } from "./index";
+import type { FixtureManifest } from "./index";
+import { sha256, validateFixture } from "./validation";
+
+export { sha256 } from "./validation";
+
+export interface FixtureStore {
+  read(path: string): Promise<Buffer>;
+  write(path: string, data: Buffer | string): Promise<void>;
+  mkdir(path: string): Promise<void>;
+}
+
+const files: FixtureStore = {
+  read: (path) => readFile(path),
+  write: (path, data) => writeFile(path, data),
+  mkdir: async (path) => {
+    await mkdir(path, { recursive: true });
+  },
+};
 
 const sentinel = "BAUD-FINAL-6D2F84A1";
 const segments = [
@@ -12,11 +28,6 @@ const segments = [
   ["synchronized-redraw", "\u001b[?2026h\u001b[H\u001b[31mREADY\u001b[0m\u001b[?2026l"],
   ["cleanup", `\u001b[?2026l\u001b[0m\u001b[?25h\u001b[?1049l${sentinel}\r\n`],
 ] as const;
-
-/** Return the SHA-256 digest of bytes as lowercase hexadecimal. */
-export function sha256(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 /**
  * Build the committed synthetic fixture from one deterministic recipe.
@@ -69,80 +80,22 @@ export function createSyntheticFixture(): { manifest: FixtureManifest; bytes: Bu
 }
 
 /** Write a byte-identical fixture into a fresh or existing directory. */
-export async function writeSyntheticFixture(directory: string): Promise<void> {
+export async function writeSyntheticFixture(
+  directory: string,
+  store: FixtureStore = files,
+): Promise<void> {
   const { manifest, bytes } = createSyntheticFixture();
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, manifest.rawBytes.path), bytes);
-  await writeFile(join(directory, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  await store.mkdir(directory);
+  await store.write(join(directory, manifest.rawBytes.path), bytes);
+  await store.write(join(directory, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-function assertManifest(value: unknown): asserts value is FixtureManifest {
-  if (!value || typeof value !== "object") throw new Error("Invalid fixture manifest");
-  const manifest = value as Partial<FixtureManifest>;
-  if (
-    manifest.schemaVersion !== 1 ||
-    typeof manifest.id !== "string" ||
-    typeof manifest.sourceRevision !== "string" ||
-    typeof manifest.licence !== "string" ||
-    (manifest.redistribution !== "permitted" && manifest.redistribution !== "prohibited") ||
-    (manifest.kind !== "one_way" && manifest.kind !== "interactive") ||
-    !manifest.rawBytes ||
-    typeof manifest.rawBytes.path !== "string" ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(manifest.rawBytes.path) ||
-    !Number.isSafeInteger(manifest.rawBytes.length) ||
-    manifest.rawBytes.length < 0 ||
-    !/^[a-f0-9]{64}$/.test(manifest.rawBytes.sha256) ||
-    !manifest.geometry ||
-    !Number.isSafeInteger(manifest.geometry.columns) ||
-    manifest.geometry.columns < 1 ||
-    !Number.isSafeInteger(manifest.geometry.rows) ||
-    manifest.geometry.rows < 1 ||
-    !Array.isArray(manifest.terminalCapabilities) ||
-    !Number.isSafeInteger(manifest.seed) ||
-    !manifest.clock ||
-    !Number.isSafeInteger(manifest.clock.tickMs) ||
-    manifest.clock.tickMs < 1 ||
-    !Array.isArray(manifest.inputEvents) ||
-    !Array.isArray(manifest.chunks) ||
-    !Array.isArray(manifest.expectedCheckpoints) ||
-    typeof manifest.finalSentinel !== "string"
-  ) {
-    throw new Error("Invalid fixture manifest");
+function traceName(value: unknown): string {
+  const path = (value as { rawBytes?: { path?: unknown } } | null)?.rawBytes?.path;
+  if (typeof path !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(path)) {
+    throw new Error("Invalid fixture manifest: rawBytes.path");
   }
-}
-
-function verifyChunks(chunks: FixtureManifest["chunks"], byteLength: number): void {
-  let end = 0;
-  let previousTime = -1;
-  for (const { offset, length, atMs } of chunks) {
-    const contiguous = Number.isSafeInteger(offset) && offset === end;
-    const advances = Number.isSafeInteger(length) && length > 0;
-    const chronological = Number.isSafeInteger(atMs) && atMs >= previousTime;
-    if (![contiguous, advances, chronological].every(Boolean)) {
-      throw new Error("Invalid chunk schedule");
-    }
-    end += length;
-    previousTime = atMs;
-  }
-  if (end !== byteLength) throw new Error("Chunk schedule omits bytes");
-}
-
-function verifyCheckpoint(
-  { byteOffset, prefixSha256, id }: FixtureManifest["expectedCheckpoints"][number],
-  bytes: Buffer,
-): void {
-  const inRange = byteOffset >= 1 && byteOffset <= bytes.length;
-  if (!Number.isSafeInteger(byteOffset) || !inRange) throw new Error(`Checkpoint mismatch: ${id}`);
-  if (sha256(bytes.subarray(0, byteOffset)) !== prefixSha256) {
-    throw new Error(`Checkpoint mismatch: ${id}`);
-  }
-}
-
-function verifySentinel(sentinel: string, bytes: Buffer): void {
-  const marker = Buffer.from(sentinel);
-  const first = bytes.indexOf(marker);
-  if (marker.length === 0 || first < 0) throw new Error("Invalid final sentinel");
-  if (bytes.lastIndexOf(marker) !== first) throw new Error("Invalid final sentinel");
+  return path;
 }
 
 /**
@@ -153,19 +106,12 @@ function verifySentinel(sentinel: string, bytes: Buffer): void {
  */
 export async function readFixture(
   directory: string,
+  store: FixtureStore = files,
 ): Promise<{ manifest: FixtureManifest; bytes: Buffer }> {
-  const manifest: unknown = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
-  assertManifest(manifest);
-  if (manifest.kind === "one_way" && manifest.inputEvents.length > 0) {
-    throw new Error("One-way fixtures cannot contain input events");
-  }
-  validateCheckpointIds(manifest.expectedCheckpoints);
-  const bytes = await readFile(join(directory, manifest.rawBytes.path));
-  if (bytes.length !== manifest.rawBytes.length || sha256(bytes) !== manifest.rawBytes.sha256) {
-    throw new Error("Fixture digest mismatch");
-  }
-  verifyChunks(manifest.chunks, bytes.length);
-  for (const checkpoint of manifest.expectedCheckpoints) verifyCheckpoint(checkpoint, bytes);
-  verifySentinel(manifest.finalSentinel, bytes);
-  return { manifest, bytes };
+  const json = await store.read(join(directory, "manifest.json"));
+  const value: unknown = JSON.parse(json.toString("utf8"));
+  const path = traceName(value);
+  const bytes = await store.read(join(directory, path));
+  const data = validateFixture(value, bytes);
+  return { manifest: { ...data, rawBytes: { path, ...data.rawBytes } }, bytes };
 }

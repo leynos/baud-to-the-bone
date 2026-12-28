@@ -1,17 +1,24 @@
 /** @file Define the portable fixture and assessment contracts used by replay clients. */
 
 export type ReplaySchedule = "original" | "fixed" | "maximum";
-export type Outcome =
-  "pass" | "regression" | "known_gap" | "unsupported" | "skipped" | "infrastructure_failure";
+export const outcomes = [
+  "pass",
+  "regression",
+  "known_gap",
+  "unsupported",
+  "skipped",
+  "infrastructure_failure",
+] as const;
+export type Outcome = (typeof outcomes)[number];
 
-export interface FixtureManifest {
+export interface FixtureData {
   schemaVersion: 1;
   id: string;
   sourceRevision: string;
   licence: string;
   redistribution: "permitted" | "prohibited";
   kind: "one_way" | "interactive";
-  rawBytes: { path: string; length: number; sha256: string };
+  rawBytes: { length: number; sha256: string };
   geometry: { columns: number; rows: number };
   terminalCapabilities: string[];
   seed: number;
@@ -20,6 +27,11 @@ export interface FixtureManifest {
   chunks: Array<{ offset: number; length: number; atMs: number }>;
   expectedCheckpoints: Array<{ id: string; byteOffset: number; prefixSha256: string }>;
   finalSentinel: string;
+}
+
+/** The on-disk contract retains the file name for existing fixture clients. */
+export interface FixtureManifest extends FixtureData {
+  rawBytes: FixtureData["rawBytes"] & { path: string };
 }
 
 export interface CaseObservation {
@@ -37,17 +49,18 @@ export interface CaseResult {
   reason?: string;
 }
 
-const explicitOutcomes = new Set([
-  "pass",
-  "regression",
-  "known_gap",
-  "unsupported",
-  "skipped",
-  "infrastructure_failure",
-]);
+const explicitOutcomes = new Set(outcomes);
+
+/** Count every outcome, including zero counts for absent categories. */
+export function summarizeOutcomes(results: readonly CaseResult[]): Record<Outcome, number> {
+  // The complete outcome tuple seeds every key before we count any results.
+  const counts = Object.fromEntries(outcomes.map((name) => [name, 0])) as Record<Outcome, number>;
+  for (const result of results) counts[result.outcome] += 1;
+  return counts;
+}
 
 /** Every required case needs its own observation, even at a shared byte offset. */
-export function validateCheckpointIds(checkpoints: FixtureManifest["expectedCheckpoints"]): void {
+export function validateCheckpointIds(checkpoints: FixtureData["expectedCheckpoints"]): void {
   if (checkpoints.length === 0) throw new Error("Missing required checkpoints");
   const ids = new Set<string>();
   for (const checkpoint of checkpoints) {
@@ -100,14 +113,13 @@ export function parseObservations(value: unknown): CaseObservation[] {
 }
 
 function classifyCheckpoint(
-  checkpoint: FixtureManifest["expectedCheckpoints"][number],
+  checkpoint: FixtureData["expectedCheckpoints"][number],
   observation: CaseObservation | undefined,
 ): CaseResult {
   const expected = { id: checkpoint.id, expectedSha256: checkpoint.prefixSha256 };
   if (!observation) {
     return { ...expected, outcome: "infrastructure_failure", reason: "Required case is missing" };
   }
-  validateObservation(observation);
   const result = { ...observation, ...expected };
   if (observation.actualSha256 && observation.actualSha256 !== checkpoint.prefixSha256) {
     return { ...result, outcome: "regression", reason: "Delivered prefix digest mismatch" };
@@ -121,15 +133,15 @@ function classifyCheckpoint(
 /**
  * Classify every required checkpoint, including those omitted by a driver.
  *
+ * @throws If required checkpoints or driver observations are malformed or duplicated.
  * @example assessCases(manifest, []) returns an infrastructure failure for
  * each checkpoint because the required observations are missing.
  */
-export function assessCases(
-  manifest: FixtureManifest,
-  observations: CaseObservation[],
-): CaseResult[] {
+export function assessCases(manifest: FixtureData, observations: CaseObservation[]): CaseResult[] {
   validateCheckpointIds(manifest.expectedCheckpoints);
-  const observedById = new Map(observations.map((observation) => [observation.id, observation]));
+  const observedById = new Map(
+    parseObservations(observations).map((observation) => [observation.id, observation]),
+  );
   return manifest.expectedCheckpoints.map((checkpoint) =>
     classifyCheckpoint(checkpoint, observedById.get(checkpoint.id)),
   );

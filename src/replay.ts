@@ -1,7 +1,7 @@
 /** @file Replay verified raw terminal bytes under three explicit schedules. */
 
 import { setTimeout as delay } from "node:timers/promises";
-import type { FixtureManifest, ReplaySchedule } from "./index";
+import type { FixtureData, ReplaySchedule } from "./index";
 
 export interface ReplayOptions {
   schedule: ReplaySchedule;
@@ -22,7 +22,7 @@ type ReplaySink = (chunk: Uint8Array, endOffset: number) => Promise<void>;
 
 // Keep every original chunk boundary. Extra writes at checkpoints share their
 // parent chunk's deadline, so adding an observation never adds a fixed tick.
-function* deliveryRanges(manifest: FixtureManifest) {
+function* deliveryRanges(manifest: FixtureData) {
   const offsets = new Set(manifest.expectedCheckpoints.map((point) => point.byteOffset));
   const boundaries = [...offsets].sort((a, b) => a - b);
   let next = 0;
@@ -39,11 +39,11 @@ function* deliveryRanges(manifest: FixtureManifest) {
   }
 }
 
-function scheduler(options: ReplayOptions, manifest: FixtureManifest) {
+function scheduler(options: ReplayOptions, manifest: FixtureData) {
   const tickMs = options.tickMs ?? manifest.clock.tickMs;
   const maxBytesPerSecond = options.maxBytesPerSecond ?? 9600;
   validateRate(tickMs, maxBytesPerSecond);
-  return (index: number, chunk: FixtureManifest["chunks"][number]): number => {
+  return (index: number, chunk: FixtureData["chunks"][number]): number => {
     if (options.schedule === "original") return chunk.atMs;
     if (options.schedule === "fixed") return index * tickMs;
     return Math.ceil(((chunk.offset + chunk.length) * 1000) / maxBytesPerSecond);
@@ -58,7 +58,7 @@ function scheduler(options: ReplayOptions, manifest: FixtureManifest) {
  */
 export async function replay(
   bytes: Uint8Array,
-  manifest: FixtureManifest,
+  manifest: FixtureData,
   options: ReplayOptions,
   sink: ReplaySink,
 ): Promise<void> {
