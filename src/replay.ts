@@ -10,6 +10,13 @@ export interface ReplayOptions {
   sleep?: (milliseconds: number) => Promise<void>;
 }
 
+function validateRate(tickMs: number, maxBytesPerSecond: number): void {
+  if (!Number.isSafeInteger(tickMs) || tickMs < 0) throw new Error("Invalid replay rate");
+  if (!Number.isSafeInteger(maxBytesPerSecond) || maxBytesPerSecond < 1) {
+    throw new Error("Invalid replay rate");
+  }
+}
+
 /**
  * Replay bytes without decoding, normalizing, or joining the declared chunks.
  *
@@ -24,14 +31,7 @@ export async function replay(
 ): Promise<void> {
   const tickMs = options.tickMs ?? manifest.clock.tickMs;
   const maxBytesPerSecond = options.maxBytesPerSecond ?? 9600;
-  if (
-    !Number.isSafeInteger(tickMs) ||
-    tickMs < 0 ||
-    !Number.isSafeInteger(maxBytesPerSecond) ||
-    maxBytesPerSecond < 1
-  ) {
-    throw new Error("Invalid replay rate");
-  }
+  validateRate(tickMs, maxBytesPerSecond);
   const sleep = options.sleep ?? ((milliseconds: number) => delay(milliseconds));
   let elapsed = 0;
   let byteCount = 0;

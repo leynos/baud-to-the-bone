@@ -111,6 +111,40 @@ function assertManifest(value: unknown): asserts value is FixtureManifest {
   }
 }
 
+function verifyChunks(chunks: FixtureManifest["chunks"], byteLength: number): void {
+  let end = 0;
+  let previousTime = -1;
+  for (const { offset, length, atMs } of chunks) {
+    const contiguous = Number.isSafeInteger(offset) && offset === end;
+    const advances = Number.isSafeInteger(length) && length > 0;
+    const chronological = Number.isSafeInteger(atMs) && atMs >= previousTime;
+    if (![contiguous, advances, chronological].every(Boolean)) {
+      throw new Error("Invalid chunk schedule");
+    }
+    end += length;
+    previousTime = atMs;
+  }
+  if (end !== byteLength) throw new Error("Chunk schedule omits bytes");
+}
+
+function verifyCheckpoint(
+  { byteOffset, prefixSha256, id }: FixtureManifest["expectedCheckpoints"][number],
+  bytes: Buffer,
+): void {
+  const inRange = byteOffset >= 1 && byteOffset <= bytes.length;
+  if (!Number.isSafeInteger(byteOffset) || !inRange) throw new Error(`Checkpoint mismatch: ${id}`);
+  if (sha256(bytes.subarray(0, byteOffset)) !== prefixSha256) {
+    throw new Error(`Checkpoint mismatch: ${id}`);
+  }
+}
+
+function verifySentinel(sentinel: string, bytes: Buffer): void {
+  const marker = Buffer.from(sentinel);
+  const first = bytes.indexOf(marker);
+  if (marker.length === 0 || first < 0) throw new Error("Invalid final sentinel");
+  if (bytes.lastIndexOf(marker) !== first) throw new Error("Invalid final sentinel");
+}
+
 /**
  * Verify the digest, contiguous chunk schedule and all declared checkpoints.
  *
@@ -126,39 +160,8 @@ export async function readFixture(
   if (bytes.length !== manifest.rawBytes.length || sha256(bytes) !== manifest.rawBytes.sha256) {
     throw new Error("Fixture digest mismatch");
   }
-  let end = 0;
-  let previousTime = -1;
-  for (const chunk of manifest.chunks) {
-    if (
-      !Number.isSafeInteger(chunk.offset) ||
-      !Number.isSafeInteger(chunk.length) ||
-      chunk.length <= 0 ||
-      chunk.offset !== end ||
-      !Number.isSafeInteger(chunk.atMs) ||
-      chunk.atMs < previousTime
-    )
-      throw new Error("Invalid chunk schedule");
-    end += chunk.length;
-    previousTime = chunk.atMs;
-  }
-  if (end !== bytes.length) throw new Error("Chunk schedule omits bytes");
-  for (const checkpoint of manifest.expectedCheckpoints) {
-    if (
-      !Number.isSafeInteger(checkpoint.byteOffset) ||
-      checkpoint.byteOffset < 1 ||
-      checkpoint.byteOffset > bytes.length ||
-      sha256(bytes.subarray(0, checkpoint.byteOffset)) !== checkpoint.prefixSha256
-    ) {
-      throw new Error(`Checkpoint mismatch: ${checkpoint.id}`);
-    }
-  }
-  const sentinelBytes = Buffer.from(manifest.finalSentinel);
-  const sentinelOffset = bytes.indexOf(sentinelBytes);
-  if (
-    !sentinelBytes.length ||
-    sentinelOffset < 0 ||
-    bytes.lastIndexOf(sentinelBytes) !== sentinelOffset
-  )
-    throw new Error("Invalid final sentinel");
+  verifyChunks(manifest.chunks, bytes.length);
+  for (const checkpoint of manifest.expectedCheckpoints) verifyCheckpoint(checkpoint, bytes);
+  verifySentinel(manifest.finalSentinel, bytes);
   return { manifest, bytes };
 }

@@ -59,6 +59,50 @@ describe("synthetic fixture", () => {
     await expect(readFixture(directory)).rejects.toThrow("Checkpoint mismatch");
   });
 
+  it("rejects gaps, time reversal and an incomplete chunk schedule", async () => {
+    const directory = await temporaryFixture();
+    const path = join(directory, "manifest.json");
+    const { manifest } = createSyntheticFixture();
+    const [first, second, ...rest] = manifest.chunks;
+    if (!first || !second) throw new Error("Synthetic fixture has too few chunks");
+    for (const invalid of [
+      { ...second, offset: second.offset + 1 },
+      { ...second, length: 0 },
+      { ...second, atMs: first.atMs - 1 },
+    ]) {
+      await writeFile(path, JSON.stringify({ ...manifest, chunks: [first, invalid, ...rest] }));
+      await expect(readFixture(directory)).rejects.toThrow("Invalid chunk schedule");
+    }
+    await writeFile(path, JSON.stringify({ ...manifest, chunks: [first] }));
+    await expect(readFixture(directory)).rejects.toThrow("Chunk schedule omits bytes");
+  });
+
+  it("rejects empty, absent and repeated sentinels", async () => {
+    const directory = await temporaryFixture();
+    const path = join(directory, "manifest.json");
+    const { manifest } = createSyntheticFixture();
+    for (const finalSentinel of ["", "absent", "\u001b["]) {
+      await writeFile(path, JSON.stringify({ ...manifest, finalSentinel }));
+      await expect(readFixture(directory)).rejects.toThrow("Invalid final sentinel");
+    }
+  });
+
+  it("rejects invalid rates before writing and allows zero fixed delay", async () => {
+    const { manifest, bytes } = createSyntheticFixture();
+    const output: Uint8Array[] = [];
+    const sink = async (chunk: Uint8Array) => {
+      output.push(chunk);
+    };
+    for (const options of [{ tickMs: -1 }, { maxBytesPerSecond: 0 }, { tickMs: 0.5 }]) {
+      await expect(
+        replay(bytes, manifest, { schedule: "fixed", ...options }, sink),
+      ).rejects.toThrow("Invalid replay rate");
+    }
+    expect(output).toHaveLength(0);
+    await replay(bytes, manifest, { schedule: "fixed", tickMs: 0 }, sink);
+    expect(Buffer.concat(output).equals(bytes)).toBe(true);
+  });
+
   it("splits inside UTF-8 and CSI yet replays identical bytes under every schedule", async () => {
     const { bytes, manifest } = createSyntheticFixture();
     const boundaries = new Set(manifest.chunks.map((chunk) => chunk.offset + chunk.length));
@@ -114,6 +158,18 @@ describe("synthetic fixture", () => {
     ]);
     expect(results[0]?.outcome).toBe("known_gap");
     expect(results[1]?.outcome).toBe("infrastructure_failure");
+  });
+
+  it("requires a distinct ID and a reason for explicit outcomes", () => {
+    const skipped = { id: "pending", outcome: "skipped", reason: "Unavailable" } as const;
+    expect(parseObservations([skipped])).toEqual([skipped]);
+    expect(() => parseObservations([{ ...skipped, id: "" }])).toThrow("invalid or duplicate ID");
+    expect(() => parseObservations([{ ...skipped, reason: "" }])).toThrow(
+      "Invalid explicit outcome",
+    );
+    expect(() => parseObservations([{ ...skipped, outcome: "pass" }])).toThrow(
+      "Invalid explicit outcome",
+    );
   });
 
   it("rejects duplicate and malformed driver observations", () => {

@@ -3,8 +3,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readFixture, writeSyntheticFixture } from "./fixture";
-import { assessCases, type Outcome, parseObservations, type ReplaySchedule } from "./index";
-import { replay } from "./replay";
+import { assessCases, type Outcome, parseObservations } from "./index";
+import { type ReplayOptions, replay } from "./replay";
 
 const defaultFixture = join(import.meta.dir, "..", "fixtures", "synthetic-v1");
 
@@ -15,20 +15,30 @@ function requirePositiveInteger(value: string | undefined, flag: string): number
   return parsed;
 }
 
-function parseReplayOptions(args: string[]): {
-  schedule: ReplaySchedule;
-  tickMs?: number;
-  maxBytesPerSecond?: number;
-} {
-  const schedule = args[0];
-  if (schedule !== "original" && schedule !== "fixed" && schedule !== "maximum") {
-    throw new Error("Replay schedule must be original, fixed, or maximum");
+function parseReplayOptions([schedule, rate]: string[]): ReplayOptions {
+  switch (schedule) {
+    case "original":
+      return { schedule };
+    case "fixed":
+      return { schedule, tickMs: requirePositiveInteger(rate, "tickMs") };
+    case "maximum":
+      return { schedule, maxBytesPerSecond: requirePositiveInteger(rate, "maxBytesPerSecond") };
+    default:
+      throw new Error("Replay schedule must be original, fixed, or maximum");
   }
-  if (schedule === "fixed") return { schedule, tickMs: requirePositiveInteger(args[1], "tickMs") };
-  if (schedule === "maximum") {
-    return { schedule, maxBytesPerSecond: requirePositiveInteger(args[1], "maxBytesPerSecond") };
-  }
-  return { schedule };
+}
+
+function writeChunk(chunk: Uint8Array): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    process.stdout.write(chunk, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+async function replayFixture(directory: string, args: string[]): Promise<void> {
+  const { manifest, bytes } = await readFixture(directory);
+  if (manifest.kind !== "one_way")
+    throw new Error("Interactive fixtures need a reply-aware driver");
+  await replay(bytes, manifest, parseReplayOptions(args), writeChunk);
 }
 
 async function main(args: string[]): Promise<void> {
@@ -44,18 +54,7 @@ async function main(args: string[]): Promise<void> {
     );
     return;
   }
-  if (command === "replay") {
-    const { manifest, bytes } = await readFixture(directory);
-    if (manifest.kind !== "one_way")
-      throw new Error("Interactive fixtures need a reply-aware driver");
-    const options = parseReplayOptions(rest);
-    await replay(bytes, manifest, options, async (chunk) => {
-      await new Promise<void>((resolve, reject) => {
-        process.stdout.write(chunk, (error) => (error ? reject(error) : resolve()));
-      });
-    });
-    return;
-  }
+  if (command === "replay") return replayFixture(directory, rest);
   if (command === "assess") {
     const { manifest } = await readFixture(directory);
     const observations: unknown = JSON.parse(await readFile(rest[0] ?? "", "utf8"));
