@@ -1,9 +1,10 @@
 /** @file Provide an offline Bun CLI for fixture generation, verification and replay. */
 
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readFixture, writeSyntheticFixture } from "./fixture";
-import { assessCases, type FixtureData, parseObservations, summarizeOutcomes } from "./index";
+import { assessCases, summarizeOutcomes } from "./assessment";
+import type { FixtureData } from "./contracts";
+import { type FixtureStore, fileStore, readFixture, writeSyntheticFixture } from "./fixture";
+import { parseObservations } from "./observations";
 import { type ReplayOptions, replay } from "./replay";
 
 const defaultFixture = join(import.meta.dir, "..", "fixtures", "synthetic-v1");
@@ -55,25 +56,25 @@ function jsonLine(value: unknown, indent?: number): Buffer {
   return Buffer.from(`${JSON.stringify(value, null, indent)}\n`);
 }
 
-async function execute(args: string[], io: CliOutput): Promise<number> {
+async function execute(args: string[], io: CliOutput, store: FixtureStore): Promise<number> {
   const [command, directory = defaultFixture, ...rest] = args;
   switch (command) {
     case "generate":
-      await writeSyntheticFixture(directory);
+      await writeSyntheticFixture(directory, store);
       return 0;
     case "verify": {
-      const { manifest } = await readFixture(directory);
+      const { manifest } = await readFixture(directory, store);
       await io.stdout(jsonLine(verification(manifest)));
       return 0;
     }
     case "replay": {
-      const { manifest, bytes } = await readFixture(directory);
+      const { manifest, bytes } = await readFixture(directory, store);
       await replay(bytes, manifest, parseReplayOptions(rest), (chunk) => io.stdout(chunk));
       return 0;
     }
     case "assess": {
-      const { manifest } = await readFixture(directory);
-      const observations: unknown = JSON.parse(await readFile(rest[0] ?? "", "utf8"));
+      const { manifest } = await readFixture(directory, store);
+      const observations: unknown = JSON.parse((await store.read(rest[0] ?? "")).toString("utf8"));
       const report = assessFixture(manifest, observations);
       await io.stdout(jsonLine(report, 2));
       return report.counts.pass === report.cases.length ? 0 : 1;
@@ -86,10 +87,14 @@ async function execute(args: string[], io: CliOutput): Promise<number> {
 }
 
 /** Run one CLI command, forwarding bytes and the resulting status to the caller. */
-export async function runCli(args: string[], io: CliOutput): Promise<void> {
+export async function runCli(
+  args: string[],
+  io: CliOutput,
+  store: FixtureStore = fileStore,
+): Promise<void> {
   let code: number;
   try {
-    code = await execute(args, io);
+    code = await execute(args, io, store);
   } catch (error) {
     io.stderr(error instanceof Error ? error.message : String(error));
     code = 1;

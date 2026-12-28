@@ -1,7 +1,7 @@
 /** @file Replay verified raw terminal bytes under three explicit schedules. */
 
 import { setTimeout as delay } from "node:timers/promises";
-import type { FixtureData, ReplaySchedule } from "./index";
+import type { FixtureData, ReplaySchedule } from "./contracts";
 
 export interface ReplayOptions {
   schedule: ReplaySchedule;
@@ -53,6 +53,8 @@ function scheduler(options: ReplayOptions, manifest: FixtureData) {
 /**
  * Await each sink write, including any observation at its exclusive end offset.
  *
+ * @throws Interactive fixtures need a reply-aware driver, One-way fixtures
+ * cannot contain input events, Invalid replay rate, or a clock, sleep or sink error.
  * @example replay(bytes, manifest, { schedule: "fixed", tickMs: 1 }, sink)
  * schedules each original chunk one millisecond after the previous deadline.
  */

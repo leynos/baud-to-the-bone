@@ -2,7 +2,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { FixtureManifest } from "./index";
+import type { FixtureManifest } from "./contracts";
 import { sha256, validateFixture } from "./validation";
 
 export { sha256 } from "./validation";
@@ -13,7 +13,7 @@ export interface FixtureStore {
   mkdir(path: string): Promise<void>;
 }
 
-const files: FixtureStore = {
+export const fileStore: FixtureStore = {
   read: (path) => readFile(path),
   write: (path, data) => writeFile(path, data),
   mkdir: async (path) => {
@@ -82,7 +82,7 @@ export function createSyntheticFixture(): { manifest: FixtureManifest; bytes: Bu
 /** Write a byte-identical fixture into a fresh or existing directory. */
 export async function writeSyntheticFixture(
   directory: string,
-  store: FixtureStore = files,
+  store: FixtureStore = fileStore,
 ): Promise<void> {
   const { manifest, bytes } = createSyntheticFixture();
   await store.mkdir(directory);
@@ -101,12 +101,15 @@ function traceName(value: unknown): string {
 /**
  * Verify the digest, contiguous chunk schedule and all declared checkpoints.
  *
+ * @throws Store read errors, malformed JSON, Invalid fixture manifest for an
+ * unsafe file name, or any metadata, digest, schedule, checkpoint or sentinel
+ * failure from {@link validateFixture}.
  * @example readFixture("fixtures/synthetic-v1") resolves only when its raw
  * bytes and every checkpoint agree with the manifest.
  */
 export async function readFixture(
   directory: string,
-  store: FixtureStore = files,
+  store: FixtureStore = fileStore,
 ): Promise<{ manifest: FixtureManifest; bytes: Buffer }> {
   const json = await store.read(join(directory, "manifest.json"));
   const value: unknown = JSON.parse(json.toString("utf8"));

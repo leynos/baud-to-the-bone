@@ -1,7 +1,8 @@
 /** @file Validate portable fixture metadata and bytes without filesystem access. */
 
 import { createHash } from "node:crypto";
-import { type FixtureData, validateCheckpointIds } from "./index";
+import { validateCheckpointIds } from "./checkpoints";
+import type { FixtureData } from "./contracts";
 
 /** Return the SHA-256 digest of bytes as lowercase hexadecimal. */
 export function sha256(bytes: Uint8Array): string {
@@ -104,7 +105,14 @@ function verifySentinel(sentinel: string, bytes: Buffer): void {
   if (bytes.lastIndexOf(marker) !== first) throw new Error("Invalid final sentinel");
 }
 
-/** Verify raw delivery and checkpoint integrity before replaying a fixture. */
+/**
+ * Verify raw delivery and checkpoint integrity before replaying a fixture.
+ *
+ * @throws Invalid fixture manifest, One-way fixtures cannot contain input events,
+ * Missing required checkpoints, Invalid or duplicate checkpoint ID,
+ * Fixture digest mismatch, Invalid chunk schedule, Chunk schedule omits bytes,
+ * Checkpoint mismatch or Invalid final sentinel.
+ */
 export function validateFixture(manifest: unknown, input: Uint8Array): FixtureData {
   assertManifest(manifest);
   const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);

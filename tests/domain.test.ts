@@ -20,6 +20,8 @@ it("validates a byte view without carrying the adapter file name into the domain
 it("rejects malformed metadata even when the trace matches", () => {
   const { manifest, bytes } = createSyntheticFixture();
   for (const override of [
+    { redistribution: "unknown" },
+    { seed: 1.5 },
     { clock: { tickMs: 1 } },
     { clock: { tickMs: 1, origin: "invalid" } },
     { terminalCapabilities: [null] },

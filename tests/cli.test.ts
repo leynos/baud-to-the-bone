@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseReplayOptions } from "../src/cli";
 import { createSyntheticFixture } from "../src/fixture";
 
 const { manifest, bytes } = createSyntheticFixture();
@@ -55,6 +56,7 @@ it("rejects bad commands and schedules before writing any trace", () => {
   expectFailure("Usage:", "unknown");
   expectFailure("Replay schedule", "replay", "bad");
   expectFailure("positive integer", "replay", "fixed", "0");
+  expectFailure("positive integer", "replay", "fixed", "1.25");
   expectFailure("positive integer", "replay", "maximum", "-1");
 });
 
@@ -100,4 +102,30 @@ it("rejects malformed JSON before printing an assessment", async () => {
   const path = join(directory, "invalid.json");
   await Bun.write(path, "[");
   expectFailure("JSON", "assess", path);
+});
+
+it("preserves the selected schedule and the explicit rate", () => {
+  expect(parseReplayOptions(["original"])).toEqual({ schedule: "original" });
+  expect(parseReplayOptions(["fixed", "1"])).toEqual({ schedule: "fixed", tickMs: 1 });
+  expect(parseReplayOptions(["maximum", "9600"])).toEqual({
+    schedule: "maximum",
+    maxBytesPerSecond: 9600,
+  });
+});
+
+it("rejects a changed trace without printing a verification result", async () => {
+  const modified = Buffer.from(bytes);
+  modified.writeUInt8(0, 0);
+  await Bun.write(join(directory, "trace.bin"), modified);
+  expectFailure("Fixture digest mismatch", "verify");
+});
+
+it("reports the missing case alongside a match and a regression", async () => {
+  const report = await assess(
+    [observations[0], { ...observations[1], actualSha256: "0".repeat(64) }, observations[2]],
+    1,
+  );
+  expect(report.counts.infrastructure_failure).toBe(1);
+  expect(report.cases[3]).toMatchObject({ id: "cleanup", outcome: "infrastructure_failure" });
+  expect(report).toMatchSnapshot();
 });
