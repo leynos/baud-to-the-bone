@@ -1,4 +1,9 @@
-/** @file Exercise the public CLI as a subprocess, including binary stdout. */
+/**
+ * @file Exercise the public CLI as a subprocess, including binary stdout.
+ *
+ * Bun launches a fresh process per command to catch changes to argument
+ * handling, exit status and the separation of diagnostics from trace bytes.
+ */
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

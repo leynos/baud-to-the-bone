@@ -1,4 +1,9 @@
-/** @file Share checkpoint identity rules between validation and assessment. */
+/**
+ * @file Share checkpoint identity rules between validation and assessment.
+ *
+ * Both validation and assessment call validateCheckpointIds before indexing
+ * cases. Unique names keep cases distinct even at a shared byte offset.
+ */
 import type { FixtureData } from "./contracts";
 
 /** Every required case needs its own observation, even at a shared byte offset. */

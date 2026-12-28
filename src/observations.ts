@@ -1,4 +1,9 @@
-/** @file Parse untrusted driver observations and reject duplicate IDs. */
+/**
+ * @file Parse untrusted driver observations and reject duplicate IDs.
+ *
+ * Call parseObservations before assessment to catch malformed driver output
+ * early. The allowed outcomes come from the shared contracts module.
+ */
 import { type CaseObservation, outcomes } from "./contracts";
 
 const explicitOutcomes = new Set(outcomes);

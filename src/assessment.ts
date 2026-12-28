@@ -1,4 +1,9 @@
-/** @file Classify required checkpoints and summarize driver outcomes. */
+/**
+ * @file Classify required checkpoints and summarize driver outcomes.
+ *
+ * Drivers call assessCases with parsed observations. Checkpoint IDs link each
+ * result to its expected bytes so omissions remain visible in the CLI summary.
+ */
 import { validateCheckpointIds } from "./checkpoints";
 import {
   type CaseObservation,

@@ -1,4 +1,10 @@
-/** @file Provide an offline Bun CLI for fixture generation, verification and replay. */
+/**
+ * @file Provide an offline Bun CLI for fixture generation, verification, replay and assessment.
+ *
+ * The assess command compares driver observations with the fixture. runCli
+ * connects fixture storage, replay and assessment to injectable output ports
+ * so callers can capture reports separately from the binary trace.
+ */
 
 import { join } from "node:path";
 import { assessCases, summarizeOutcomes } from "./assessment";

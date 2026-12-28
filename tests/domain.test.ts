@@ -1,4 +1,9 @@
-/** @file Exercise fixture integrity and assessment independently of the filesystem. */
+/**
+ * @file Exercise fixture integrity and assessment independently of the filesystem.
+ *
+ * In-memory examples exercise the validation boundary so callers can tell a
+ * malformed fixture from a failed terminal observation.
+ */
 import { expect, it } from "bun:test";
 import {
   createSyntheticFixture,

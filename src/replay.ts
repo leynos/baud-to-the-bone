@@ -1,4 +1,9 @@
-/** @file Replay verified raw terminal bytes under three explicit schedules. */
+/**
+ * @file Replay verified raw terminal bytes under three explicit schedules.
+ *
+ * After validation, pass a byte sink and optional clock to replay. Awaiting
+ * each write lets the driver inspect a checkpoint before delivery resumes.
+ */
 
 import { setTimeout as delay } from "node:timers/promises";
 import type { FixtureData, ReplaySchedule } from "./contracts";

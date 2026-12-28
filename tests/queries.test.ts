@@ -1,4 +1,9 @@
-/** @file Exercise read-only commands with in-memory fixtures and observations. */
+/**
+ * @file Exercise read-only commands with in-memory fixtures and observations.
+ *
+ * Recording ports make unexpected writes visible when callers ask to verify
+ * or assess an existing fixture.
+ */
 import { expect, it, mock, spyOn } from "bun:test";
 import { join } from "node:path";
 import * as timers from "node:timers/promises";

@@ -1,4 +1,9 @@
-/** @file Check byte delivery and schedule invariants over generated partitions. */
+/**
+ * @file Check byte delivery and schedule invariants over generated partitions.
+ *
+ * Generated partitions exercise offsets absent from the committed example.
+ * Bun runs these properties alongside the fixed regression tests.
+ */
 import { expect, it } from "bun:test";
 import * as fc from "fast-check";
 import { createSyntheticFixture, sha256 } from "../src/fixture";

@@ -1,4 +1,9 @@
-/** @file Test portable trace integrity, replay scheduling and assessment. */
+/**
+ * @file Test portable trace integrity, replay scheduling and assessment.
+ *
+ * Bun compares the generated fixture with the committed trace. Controlled
+ * clocks expose timing drift without waiting for wall-clock deadlines.
+ */
 
 import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

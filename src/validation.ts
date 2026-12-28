@@ -1,4 +1,9 @@
-/** @file Validate portable fixture metadata and bytes without filesystem access. */
+/**
+ * @file Validate portable fixture metadata and bytes without filesystem access.
+ *
+ * The fixture adapter uses validateFixture to check metadata, chunk coverage
+ * and prefix digests before replay. In-memory drivers can reuse these checks.
+ */
 
 import { createHash } from "node:crypto";
 import { validateCheckpointIds } from "./checkpoints";

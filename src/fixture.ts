@@ -1,4 +1,10 @@
-/** @file Generate and validate deterministic one-way terminal trace fixtures. */
+/**
+ * @file Generate and validate deterministic one-way terminal trace fixtures.
+ *
+ * Storage adapters call validateFixture in validation.ts before exposing
+ * bytes to replay. This module also re-exports sha256 from validation.ts so
+ * existing drivers can calculate prefix digests through the same import.
+ */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

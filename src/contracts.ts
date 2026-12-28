@@ -1,4 +1,9 @@
-/** @file Define the portable fixture and assessment contracts used by replay clients. */
+/**
+ * @file Define the portable fixture and assessment contracts used by replay clients.
+ *
+ * Validation, replay and assessment share these types and the outcomes tuple.
+ * Drivers can describe a trace without depending on a storage adapter.
+ */
 
 export type ReplaySchedule = "original" | "fixed" | "maximum";
 export const outcomes = [
