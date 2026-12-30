@@ -1,0 +1,86 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`preserves explicit dispositions and reports a mismatched delivery 1`] = `
+{
+  "cases": [
+    {
+      "actualSha256": "05655ff5160bca5d297b817cd3f100dd4dff25ececb1d216076e4c26f0d794c9",
+      "expectedSha256": "05655ff5160bca5d297b817cd3f100dd4dff25ececb1d216076e4c26f0d794c9",
+      "id": "alternate-screen",
+      "outcome": "pass",
+      "reason": "Matched screen",
+    },
+    {
+      "actualSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expectedSha256": "f6d8c1d6fe9ed4d15587b9503b4bc75fe0a4558e838b9506fc713c75cdce9393",
+      "id": "wrapped-output",
+      "outcome": "regression",
+      "reason": "Delivered prefix digest mismatch",
+    },
+    {
+      "expectedSha256": "b9fee02af950e87ec0850103b0f60ac4260bb696d569c169540f870023d8851f",
+      "id": "synchronized-redraw",
+      "outcome": "unsupported",
+      "reason": "No synchronized output",
+    },
+    {
+      "expectedSha256": "5914016c7d198093e74a2e21200b5933807cd227ac701880724623cf26ec5580",
+      "id": "cleanup",
+      "outcome": "skipped",
+      "reason": "Driver stopped",
+    },
+  ],
+  "counts": {
+    "infrastructure_failure": 0,
+    "known_gap": 0,
+    "pass": 1,
+    "regression": 1,
+    "skipped": 1,
+    "unsupported": 1,
+  },
+  "fixture": "synthetic-v1",
+}
+`;
+
+exports[`reports the missing case alongside a match and a regression 1`] = `
+{
+  "cases": [
+    {
+      "actualSha256": "05655ff5160bca5d297b817cd3f100dd4dff25ececb1d216076e4c26f0d794c9",
+      "expectedSha256": "05655ff5160bca5d297b817cd3f100dd4dff25ececb1d216076e4c26f0d794c9",
+      "id": "alternate-screen",
+      "outcome": "pass",
+      "reason": "Matched screen",
+    },
+    {
+      "actualSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expectedSha256": "f6d8c1d6fe9ed4d15587b9503b4bc75fe0a4558e838b9506fc713c75cdce9393",
+      "id": "wrapped-output",
+      "outcome": "regression",
+      "reason": "Delivered prefix digest mismatch",
+    },
+    {
+      "actualSha256": "b9fee02af950e87ec0850103b0f60ac4260bb696d569c169540f870023d8851f",
+      "expectedSha256": "b9fee02af950e87ec0850103b0f60ac4260bb696d569c169540f870023d8851f",
+      "id": "synchronized-redraw",
+      "outcome": "pass",
+      "reason": "Matched screen",
+    },
+    {
+      "expectedSha256": "5914016c7d198093e74a2e21200b5933807cd227ac701880724623cf26ec5580",
+      "id": "cleanup",
+      "outcome": "infrastructure_failure",
+      "reason": "Required case is missing",
+    },
+  ],
+  "counts": {
+    "infrastructure_failure": 1,
+    "known_gap": 0,
+    "pass": 2,
+    "regression": 1,
+    "skipped": 0,
+    "unsupported": 0,
+  },
+  "fixture": "synthetic-v1",
+}
+`;
