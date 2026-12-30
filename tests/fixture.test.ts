@@ -306,6 +306,12 @@ describe("synthetic fixture", () => {
     expect(results[1]?.outcome).toBe("infrastructure_failure");
   });
 
+  it("keeps only checked fields from a driver observation", () => {
+    const checked = { id: "cleanup", actualSha256: "0".repeat(64), reason: "Baseline" };
+    const supplied = { ...checked, diagnostic: "driver-only" };
+    expect(parseObservations([supplied])).toEqual([checked]);
+  });
+
   it("requires a distinct ID and a reason for explicit outcomes", () => {
     const skipped = { id: "pending", outcome: "skipped", reason: "Unavailable" } as const;
     expect(parseObservations([skipped])).toEqual([skipped]);
