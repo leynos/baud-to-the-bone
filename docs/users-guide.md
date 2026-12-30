@@ -62,7 +62,7 @@ takes the fixture directory followed by one schedule.
   to the specified byte rate. A delayed write can cause a later burst.
 
 Both numeric arguments must be positive safe integers (at most
-9,007,199,254,740,991). Use practical values for your timer and workload.
+9,007,199,254,740,991). Use practical values for the timer and workload.
 The output is raw bytes.
 Redirect it to a file or a terminal test driver, since it contains control
 sequences. A fixture is verified before any bytes are written.

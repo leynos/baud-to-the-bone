@@ -11,6 +11,7 @@ import { replay } from "../src/replay";
 import { validateFixture } from "../src/validation";
 
 const fixture = createSyntheticFixture();
+const propertySeed = fixture.manifest.seed;
 const cuts = fc.uniqueArray(fc.integer({ min: 1, max: 256 }), { maxLength: 20 });
 const immediate = { now: () => 0, sleep: async () => {} };
 
@@ -55,6 +56,7 @@ for (const schedule of ["original", "fixed", "maximum"] as const) {
           for (const point of expectedCheckpoints) expect(ends.has(point.byteOffset)).toBe(true);
         },
       ),
+      { seed: propertySeed },
     );
   });
 }
@@ -81,6 +83,7 @@ it("accepts complete partitions and rejects gaps, empty chunks and reversed time
         }
       },
     ),
+    { seed: propertySeed },
   );
 });
 
@@ -106,5 +109,6 @@ it("accepts only safe whole ticks and positive whole byte rates", async () => {
       if (valid) await result;
       else await expect(result).rejects.toThrow("Invalid replay rate");
     }),
+    { seed: propertySeed },
   );
 });

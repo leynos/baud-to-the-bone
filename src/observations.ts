@@ -4,42 +4,76 @@
  * Call parseObservations before assessment to catch malformed driver output
  * early. The allowed outcomes come from the shared contracts module.
  */
-import { type CaseObservation, outcomes } from "./contracts";
+import { type CaseObservation, type Outcome, outcomes } from "./contracts";
 
-const explicitOutcomes = new Set(outcomes);
+const explicitOutcomes: ReadonlySet<string> = new Set(outcomes);
 
-function validateObservation({ id, outcome, reason, actualSha256 }: CaseObservation): void {
-  if (outcome !== undefined) {
-    const explained = typeof reason === "string" && reason.trim().length > 0;
-    if (!explicitOutcomes.has(outcome) || !explained)
-      throw new Error(`Invalid explicit outcome for ${id}`);
-    if (outcome !== "pass" && actualSha256 === undefined) return;
-  }
-  validateDigest(id, actualSha256);
+function isOutcome(value: unknown): value is Outcome {
+  return typeof value === "string" && explicitOutcomes.has(value);
 }
 
-function validateDigest(id: string, digest: unknown): void {
+function validateDigest(id: string, digest: unknown): asserts digest is string {
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) {
     throw new Error(`Invalid digest for ${id}`);
   }
 }
 
-function claimObservationId(
-  observation: Partial<CaseObservation>,
-  ids: Set<string>,
-): asserts observation is CaseObservation {
-  const { id } = observation;
-  const validId = typeof id === "string" && id.length > 0;
-  if (!validId || ids.has(id)) throw new Error("Observation has an invalid or duplicate ID");
+function claimObservationId(id: unknown, ids: Set<string>): asserts id is string {
+  if (typeof id !== "string" || id.length === 0 || ids.has(id)) {
+    throw new Error("Observation has an invalid or duplicate ID");
+  }
   ids.add(id);
 }
 
-function parseObservation(entry: unknown, ids: Set<string>): CaseObservation {
+function readOutcome(id: string, outcome: unknown): Outcome | undefined {
+  if (outcome !== undefined && !isOutcome(outcome)) {
+    throw new Error(`Invalid explicit outcome for ${id}`);
+  }
+  return outcome;
+}
+
+function readReason(id: string, outcome: Outcome | undefined, reason: unknown): string | undefined {
+  if (reason !== undefined && typeof reason !== "string") {
+    throw new Error(`Invalid observation reason for ${id}`);
+  }
+  if (outcome !== undefined) {
+    if (!reason || !reason.trim()) throw new Error(`Invalid explicit outcome for ${id}`);
+  }
+  return reason;
+}
+
+function requiresDigest(outcome: Outcome | undefined): boolean {
+  return outcome === undefined || outcome === "pass";
+}
+
+function readDigest(id: string, outcome: Outcome | undefined, digest: unknown): string | undefined {
+  if (digest !== undefined) validateDigest(id, digest);
+  if (requiresDigest(outcome)) {
+    if (digest === undefined) throw new Error(`Invalid digest for ${id}`);
+  }
+  return digest;
+}
+
+function observationFields(entry: unknown): Map<string, unknown> {
   if (!entry || typeof entry !== "object") throw new Error("Invalid observation");
-  const observation = entry as Partial<CaseObservation>;
-  claimObservationId(observation, ids);
-  validateObservation(observation);
-  return observation;
+  return new Map<string, unknown>(Object.entries(entry));
+}
+
+function parseObservation(entry: unknown, ids: Set<string>): CaseObservation {
+  const fields = observationFields(entry);
+  const id = fields.get("id");
+  claimObservationId(id, ids);
+  const outcome = readOutcome(id, fields.get("outcome"));
+  const reason = readReason(id, outcome, fields.get("reason"));
+  const digest = readDigest(id, outcome, fields.get("actualSha256"));
+  // Return only checked fields, without passing a driver's extra properties
+  // through an assertion into the public observation contract.
+  return {
+    id,
+    ...(outcome === undefined ? {} : { outcome }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(digest === undefined ? {} : { actualSha256: digest }),
+  };
 }
 
 /** Validate driver observations before comparing them with required cases. */

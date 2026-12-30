@@ -100,7 +100,17 @@ it("preserves explicit dispositions and reports a mismatched delivery", async ()
     { id: "synchronized-redraw", outcome: "unsupported", reason: "No synchronized output" },
     { id: "cleanup", outcome: "skipped", reason: "Driver stopped" },
   ];
-  expect(await assess(mixed, 1)).toMatchSnapshot();
+  const report = await assess(mixed, 1);
+  expect(report.counts).toMatchObject({ pass: 1, regression: 1, unsupported: 1, skipped: 1 });
+  expect(
+    report.cases.map(({ id, outcome }: { id: string; outcome: string }) => [id, outcome]),
+  ).toEqual([
+    ["alternate-screen", "pass"],
+    ["wrapped-output", "regression"],
+    ["synchronized-redraw", "unsupported"],
+    ["cleanup", "skipped"],
+  ]);
+  expect(report).toMatchSnapshot();
 });
 
 it("rejects malformed JSON before printing an assessment", async () => {
@@ -131,6 +141,8 @@ it("reports the missing case alongside a match and a regression", async () => {
     1,
   );
   expect(report.counts.infrastructure_failure).toBe(1);
+  expect(report.cases[0]).toMatchObject({ id: "alternate-screen", outcome: "pass" });
+  expect(report.cases[1]).toMatchObject({ id: "wrapped-output", outcome: "regression" });
   expect(report.cases[3]).toMatchObject({ id: "cleanup", outcome: "infrastructure_failure" });
   expect(report).toMatchSnapshot();
 });

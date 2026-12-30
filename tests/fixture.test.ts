@@ -319,6 +319,12 @@ describe("synthetic fixture", () => {
   it("rejects duplicate and malformed driver observations", () => {
     expect(() => parseObservations([{ id: "x", actualSha256: "bad" }])).toThrow("Invalid digest");
     expect(() =>
+      parseObservations([{ id: "x", actualSha256: "0".repeat(64), reason: 42 }]),
+    ).toThrow("Invalid observation reason");
+    expect(
+      parseObservations([{ id: "x", actualSha256: "0".repeat(64), reason: "Measured" }]),
+    ).toEqual([{ id: "x", actualSha256: "0".repeat(64), reason: "Measured" }]);
+    expect(() =>
       parseObservations([
         { id: "x", outcome: "skipped", reason: "Unavailable" },
         { id: "x", outcome: "skipped", reason: "Unavailable" },
